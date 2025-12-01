@@ -1,0 +1,110 @@
+Vagrant.configure("2") do |config|
+  config.vm.box = "ubuntu/jammy64"
+  config.ssh.insert_key = false
+
+  # ============================================
+  # james-lap (Developer)
+  # ============================================
+  config.vm.define "james-lap" do |james|
+    james.vm.hostname = "james-lap"
+
+    # Internal network for James side
+    james.vm.network "private_network",
+      ip: "192.168.70.10",
+      virtualbox__intnet: "intnet_james"
+
+    james.vm.provider "virtualbox" do |vb|
+      vb.name = "lab-james-lap"
+      vb.memory = 512
+    end
+
+    james.vm.provision "shell", inline: <<-SHELL
+      apt-get update -y
+      apt-get install -y nginx net-tools curl openssh-client
+
+      # local website
+      cat > /var/www/html/index.html <<'HTML'
+<!DOCTYPE html>
+<html lang="en">
+<head><title>James Local Project</title></head>
+<body><h1>Hello from JAMES — my local project!</h1></body>
+</html>
+HTML
+      systemctl restart nginx
+
+      # hosts
+      cat <<EOF >> /etc/hosts
+192.168.70.10 james-lap
+192.168.70.20 aws-pub-instance
+EOF
+    SHELL
+  end
+
+  # ============================================
+  # aws-pub-instance (Simulated Public Cloud)
+  # ============================================
+  config.vm.define "aws-pub-instance" do |aws|
+    aws.vm.hostname = "aws-pub-instance"
+
+    # NIC 1 – faces James (Internal Network A)
+    aws.vm.network "private_network",
+      ip: "192.168.70.20",
+      virtualbox__intnet: "intnet_james"
+
+    # NIC 2 – faces Kay (Internal Network B)
+    aws.vm.network "private_network",
+      ip: "192.168.80.20",
+      virtualbox__intnet: "intnet_kay"
+
+    aws.vm.provider "virtualbox" do |vb|
+      vb.name = "lab-aws-public"
+      vb.memory = 512
+    end
+
+    aws.vm.provision "shell", inline: <<-SHELL
+      apt-get update -y
+      apt-get install -y openssh-server net-tools curl
+
+      systemctl enable ssh
+      sed -i 's/^GatewayPorts no/GatewayPorts yes/' /etc/ssh/sshd_config
+      sed -i 's/^PasswordAuthentication no/PasswordAuthentication yes/' \
+        /etc/ssh/sshd_config.d/60-cloudimg-settings.conf
+      systemctl restart ssh
+
+      cat <<EOF >> /etc/hosts
+192.168.70.10 james-lap
+192.168.70.20 aws-pub-instance
+192.168.80.10 kay-pc
+192.168.80.20 aws-pub-instance
+EOF
+    SHELL
+  end
+
+  # ============================================
+  # kay-pc (Colleague)
+  # ============================================
+  config.vm.define "kay-pc" do |kay|
+    kay.vm.hostname = "kay-pc"
+
+    # Internal network for Kay side
+    kay.vm.network "private_network",
+      ip: "192.168.80.10",
+      virtualbox__intnet: "intnet_kay"
+
+    kay.vm.provider "virtualbox" do |vb|
+      vb.name = "lab-kay-pc"
+      vb.memory = 512
+    end
+
+    kay.vm.provision "shell", inline: <<-SHELL
+      apt-get update -y
+      apt-get install -y curl net-tools openssh-client
+
+      # host entries
+      cat <<EOF >> /etc/hosts
+192.168.80.10 kay-pc
+192.168.80.20 aws-pub-instance
+EOF
+    SHELL
+  end
+end

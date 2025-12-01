@@ -1,0 +1,71 @@
+Vagrant.configure("2") do |config|
+  config.vm.box = "ubuntu/jammy64"
+  config.ssh.insert_key = false
+
+  # =========================
+  # CLIENT
+  # =========================
+  config.vm.define "client" do |client|
+    client.vm.hostname = "client"
+    client.vm.network "private_network", ip: "192.168.60.10"
+
+    client.vm.provider "virtualbox" do |vb|
+      vb.name = "lab-client"
+      vb.memory = 512
+    end
+
+    client.vm.provision "shell", inline: <<-SHELL
+      apt-get update -y
+      apt-get install -y curl net-tools openssh-client
+
+      # Populate /etc/hosts for convenience
+      cat <<EOF >> /etc/hosts
+192.168.60.10   client
+192.168.60.11   webserver
+EOF
+    SHELL
+  end
+
+  # =========================
+  # WEBSERVER
+  # =========================
+  config.vm.define "webserver" do |webserver|
+    webserver.vm.hostname = "webserver"
+    webserver.vm.network "private_network", ip: "192.168.60.11"
+
+    webserver.vm.provider "virtualbox" do |vb|
+      vb.name = "lab-webserver"
+      vb.memory = 512
+    end
+
+    webserver.vm.provision "shell", inline: <<-SHELL
+      apt-get update -y
+      apt-get install -y curl net-tools openssh-server nginx
+
+      systemctl enable ssh
+      sed -i 's/^PasswordAuthentication no/PasswordAuthentication yes/' \
+        /etc/ssh/sshd_config.d/60-cloudimg-settings.conf
+      systemctl restart ssh
+
+      # Simple web page
+      cat > /var/www/html/index.html <<'HTML'
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>Webserver</title>
+</head>
+<body>
+  <h1>Hello from the WEBSERVER</h1>
+</body>
+</html>
+HTML
+      systemctl restart nginx
+
+      # Populate /etc/hosts
+      cat <<EOF >> /etc/hosts
+192.168.60.10   client
+192.168.60.11   webserver
+EOF
+    SHELL
+  end
+end

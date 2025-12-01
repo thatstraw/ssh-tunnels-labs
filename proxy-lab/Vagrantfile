@@ -1,0 +1,123 @@
+Vagrant.configure("2") do |config|
+  config.vm.box = "ubuntu/jammy64"
+  config.ssh.insert_key = false
+
+  # ============================
+  # CLIENT
+  # ============================
+  config.vm.define "client" do |client|
+    client.vm.hostname = "client"
+
+    # Network A (client <-> bastion)
+    client.vm.network "private_network",
+      ip: "192.168.56.10",
+      virtualbox__intnet: "intnetA"
+
+    client.vm.provider "virtualbox" do |vb|
+      vb.name = "ssh-client"
+      vb.memory = 512
+    end
+
+    client.vm.provision "shell", inline: <<-SHELL
+      apt-get update -y
+      apt-get install -y curl net-tools openssh-client
+
+      # Populate hosts file
+      cat <<EOF >> /etc/hosts
+192.168.56.10  client
+192.168.56.11  bastion
+192.168.57.10  bastion
+192.168.57.11  internal
+EOF
+    SHELL
+  end
+
+  # ============================
+  # BASTION
+  # ============================
+  config.vm.define "bastion" do |bastion|
+    bastion.vm.hostname = "bastion"
+
+    # NIC 1: faces client
+    bastion.vm.network "private_network",
+      ip: "192.168.56.11",
+      virtualbox__intnet: "intnetA"
+
+    # NIC 2: faces internal
+    bastion.vm.network "private_network",
+      ip: "192.168.57.10",
+      virtualbox__intnet: "intnetB"
+
+    bastion.vm.provider "virtualbox" do |vb|
+      vb.name = "ssh-bastion"
+      vb.memory = 512
+    end
+
+    bastion.vm.provision "shell", inline: <<-SHELL
+      apt-get update -y
+      apt-get install -y curl net-tools openssh-server
+
+      # Enable SSH password login for easier demos
+      systemctl enable ssh
+      sed -i 's/^PasswordAuthentication no/PasswordAuthentication yes/' \
+        /etc/ssh/sshd_config.d/60-cloudimg-settings.conf
+      systemctl restart ssh
+
+      # Populate hosts file
+      cat <<EOF >> /etc/hosts
+192.168.56.10  client
+192.168.56.11  bastion
+192.168.57.10  bastion
+192.168.57.11  internal
+EOF
+    SHELL
+  end
+
+  # ============================
+  # INTERNAL
+  # ============================
+  config.vm.define "internal" do |internal|
+    internal.vm.hostname = "internal"
+
+    # NIC: only reachable through bastion
+    internal.vm.network "private_network",
+      ip: "192.168.57.11",
+      virtualbox__intnet: "intnetB"
+
+    internal.vm.provider "virtualbox" do |vb|
+      vb.name = "ssh-internal"
+      vb.memory = 512
+    end
+
+    internal.vm.provision "shell", inline: <<-SHELL
+      apt-get update -y
+      apt-get install -y nginx net-tools curl
+
+      systemctl enable nginx
+      systemctl restart nginx
+
+      # Host web content
+      cat > /var/www/html/index.html <<'HTML'
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Internal Host</title>
+</head>
+<body>
+  <h1>Hello from INTERNAL (192.168.57.11)</h1>
+  <p>This page is served through the bastion host.</p>
+</body>
+</html>
+HTML
+
+      # Populate hosts file
+      cat <<EOF >> /etc/hosts
+192.168.56.10  client
+192.168.56.11  bastion
+192.168.57.10  bastion
+192.168.57.11  internal
+EOF
+    SHELL
+  end
+end
